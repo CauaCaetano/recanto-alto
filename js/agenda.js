@@ -17,15 +17,20 @@ export async function agenda() {
 export const ocupada = (q, d) => q.ocupado.some(([a, b]) => d >= a && d < b);
 export const livre = (q, a, b) => !q.ocupado.some(([x, y]) => x < b && y > a);
 export const total = (q, a, b) => { let t = 0; for (let d = a; d < b; d = soma(d, 1)) t += [5, 6].includes(semana(d)) ? q.preco_fds : q.preco; return t; };
+/** Como o dia aparece agora. */
+function estado(d, { q, sel, hoje }) { const oc = ocupada(q, d), saida = !!sel.de && !sel.ate && d > sel.de && livre(q, sel.de, d), passou = d < hoje, morto = passou || (oc && !saida), dentro = !!sel.de && (d === sel.de || (!!sel.ate && d > sel.de && d <= sel.ate));
+  return { morto, dentro, classe: [morto && (passou ? 'passou' : 'ocupado'), dentro && 'dentro', d === sel.de && 'ponta', d === sel.de && sel.ate && 'de', d === sel.ate && 'ponta ate'].filter(Boolean).join(' '), texto: `${dataBr(d)}, ${passou ? 'já passou' : oc ? (saida ? 'só saída' : 'ocupado') : 'livre'}` }; }
+/** Repinta sem redesenhar: a rolagem e o foco ficam onde estão. */
+export function repinta(raiz, x) { for (const b of raiz.querySelectorAll('[data-dia]')) { const e = estado(b.dataset.dia, x); b.className = e.classe; b.disabled = e.morto; b.setAttribute('aria-pressed', String(e.dentro)); b.setAttribute('aria-label', e.texto); } }
+export const semanas = () => ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => el('span', { class: 'sem', 'aria-hidden': 'true' }, x));
+/** Um mês. */
+export function umMes(mes, n, { q, sel, hoje, escolhe }, cabeca = true) {
+  const [a, m] = mes.split('-').map(Number), ini = new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 10), qt = new Date(Date.UTC(a, m + n, 0)).getUTCDate(), nome = dataBr(ini, { month: 'long', year: 'numeric' }).replace(' de ', ' ');
+  return el('section', { class: 'mes', 'aria-label': nome }, el('h3', {}, nome[0].toUpperCase() + nome.slice(1)), el('div', { class: 'dias' }, cabeca && semanas(), Array.from({ length: semana(ini) }, () => el('span')), Array.from({ length: qt }, (_, i) => { const d = soma(ini, i), e = estado(d, { q, sel, hoje }); return el('button', { type: 'button', 'data-dia': d, class: e.classe, disabled: e.morto, 'aria-pressed': String(e.dentro), 'aria-label': e.texto, onclick: () => escolhe(d) }, el('b', {}, String(i + 1))); })));
+}
+export const legenda = () => el('p', { class: 'legenda' }, el('span', { class: 'l-livre' }, 'Livre'), el('span', { class: 'l-oc' }, 'Ocupado'), el('span', { class: 'l-sel' }, 'Suas noites'));
 /** Desenha os meses. `sel` = {de, ate}; `escolhe(dia)` recebe o clique. */
 export function meses({ q, sel, mes, hoje, muda, escolhe }) {
-  const um = (n) => {
-    const [a, m] = mes.split('-').map(Number), ini = new Date(Date.UTC(a, m - 1 + n, 1)).toISOString().slice(0, 10), qt = new Date(Date.UTC(a, m + n, 0)).getUTCDate(), nome = dataBr(ini, { month: 'long', year: 'numeric' }).replace(' de ', ' ');
-    return el('section', { class: 'mes', 'aria-label': nome }, el('h3', {}, nome[0].toUpperCase() + nome.slice(1)), el('div', { class: 'dias' }, ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'].map(x => el('span', { class: 'sem', 'aria-hidden': 'true' }, x)), Array.from({ length: semana(ini) }, () => el('span')), Array.from({ length: qt }, (_, i) => {
-      const d = soma(ini, i), oc = ocupada(q, d), saida = sel.de && !sel.ate && d > sel.de && livre(q, sel.de, d), morto = d < hoje || (oc && !saida), dentro = sel.de && (d === sel.de || (sel.ate && d > sel.de && d <= sel.ate));
-      return el('button', { type: 'button', 'data-dia': d, class: [morto && (d < hoje ? 'passou' : 'ocupado'), dentro && 'dentro', d === sel.de && 'ponta', d === sel.ate && 'ponta'].filter(Boolean).join(' '), disabled: morto, 'aria-pressed': dentro ? 'true' : 'false', 'aria-label': `${dataBr(d)}, ${d < hoje ? 'já passou' : oc ? (saida ? 'só saída' : 'ocupado') : 'livre'}`, onclick: () => escolhe(d) }, String(i + 1));
-    })));
-  };
-  return el('div', {}, el('div', { class: 'troca-mes' }, el('button', { type: 'button', 'aria-label': 'Mês anterior', disabled: mes <= hoje.slice(0, 7), onclick: () => muda(-1) }, 'Anterior'), el('button', { type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= soma(hoje, 330).slice(0, 7), onclick: () => muda(1) }, 'Próximo')), el('div', { class: 'meses' }, um(0), um(1)), el('p', { class: 'legenda' }, el('span', { class: 'l-livre' }, 'Livre'), el('span', { class: 'l-oc' }, 'Ocupado'), el('span', { class: 'l-sel' }, 'Suas noites')));
+  const x = { q, sel, hoje, escolhe }; return el('div', { class: 'cal-largo' }, el('div', { class: 'troca-mes' }, el('button', { type: 'button', 'aria-label': 'Mês anterior', disabled: mes <= hoje.slice(0, 7), onclick: () => muda(-1) }), el('button', { type: 'button', 'aria-label': 'Próximo mês', disabled: mes >= soma(hoje, 330).slice(0, 7), onclick: () => muda(1) })), el('div', { class: 'meses' }, umMes(mes, 0, x), umMes(mes, 1, x)), legenda());
 }
 export const outroMes = (m, n) => { const [a, b] = m.split('-').map(Number); return new Date(Date.UTC(a, b - 1 + n, 1)).toISOString().slice(0, 7); };

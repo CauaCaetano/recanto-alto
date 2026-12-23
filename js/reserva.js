@@ -1,4 +1,4 @@
-import { loja, servidor, el, reais, soFone, foneOk } from './comum.js'; import { agenda, livre, total, noites, soma, semana, dataBr, meses, outroMes, ocupada } from './agenda.js'; import { pixCodigo, qr } from './pix.js';
+import { loja, servidor, el, reais, soFone, foneOk } from './comum.js'; import { agenda, livre, total, noites, soma, semana, dataBr, meses, outroMes, ocupada, umMes, repinta, semanas, legenda } from './agenda.js'; import { pixCodigo, qr } from './pix.js';
 const a = document.getElementById('agenda'), completo = a.dataset.modo === 'completo', fixo = a.dataset.chale, A = await agenda(), u = new URLSearchParams(location.search), d = { nome: '', telefone: '', recado: '' };
 let erro = '', ocupado = false, chale = fixo || u.get('chale'), sel = { de: '', ate: '' }, mes = '', aviso = '';
 const q = () => A.quartos.find(x => x.slug === chale), dia = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '') && !isNaN(Date.parse(s)) ? s : '', curta = x => dataBr(x, { weekday: 'short', day: 'numeric', month: 'short' }).replace(/\./g, '');
@@ -14,20 +14,36 @@ function escolhe(x) { erro = ''; aviso = '';
 }
 const campo = (n, r, x = {}) => { const i = el(x.area ? 'textarea' : 'input', { name: n, maxlength: 80, ...x, area: null, oninput: e => { d[n] = e.target.value; erro = ''; const z = a.querySelector('.erro'); if (z) z.textContent = ''; } }); i.value = d[n]; return el('label', {}, r, i); };
 const lin = (k, v) => el('div', {}, el('dt', {}, k), el('dd', {}, v));
+const pequena = matchMedia('(max-width: 860px)'); let folha = null;
+/** Próximos fins de semana livres, para escolher com um toque. */
+function fins(k, n) { const r = [], t = Math.max(2, A.minimo); let s = soma(A.hoje, (5 - semana(A.hoje) + 7) % 7); for (let i = 0; i < 30 && r.length < n; i++, s = soma(s, 7)) if (livre(k, s, soma(s, t))) r.push({ de: s, ate: soma(s, t) }); return r; }
+const curto = s => { const [a, b] = [s.de, s.ate].map(x => dataBr(x, { day: 'numeric', month: 'short' }).replace(/\./g, '')); return s.de.slice(0, 7) === s.ate.slice(0, 7) ? `${+s.de.slice(8)} a ${b.replace(' de ', ' ')}` : `${a} a ${b}`.replaceAll(' de ', ' '); };
+const atalhos = f => el('div', { class: 'atalhos', role: 'group', 'aria-label': 'Fins de semana livres' }, fins(q(), 5).map(s => el('button', { type: 'button', 'aria-pressed': String(sel.de === s.de && sel.ate === s.ate), 'data-de': s.de, 'data-ate': s.ate, onclick: () => { sel = s; aviso = ''; erro = ''; mes = s.de.slice(0, 7); tela(); f?.(s); } }, curto(s))));
+/** No celular, o calendário abre em folha: os meses rolam com o dedo e a conta fica sempre embaixo. */
+function abreFolha(qual) {
+  if (folha) return; const antes = { ...sel }; let valeu = false; if (qual === 'ate' && sel.de) sel = { de: sel.de, ate: '' }; else if (qual === 'de') sel = { de: '', ate: '' }; aviso = '';
+  const x = () => ({ q: q(), sel, hoje: A.hoje, escolhe }), ini = A.hoje.slice(0, 7), lista = el('div', { class: 'folha-meses' }, Array.from({ length: 12 }, (_, i) => umMes(ini, i, x(), false))), rola = s => lista.querySelector(`[data-dia="${s}"]`)?.closest('.mes').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  const de = el('b', {}), ate = el('b', {}), cde = el('button', { type: 'button', onclick: () => { sel = { de: '', ate: '' }; aviso = ''; tela(); } }, el('span', {}, 'Chegada'), de), cate = el('button', { type: 'button', onclick: () => { if (sel.de) { sel = { de: sel.de, ate: '' }; aviso = ''; tela(); } } }, el('span', {}, 'Saída'), ate), txt = el('p', { class: 'folha-conta', role: 'status' }), pronto = el('button', { type: 'button', class: 'bt', onclick: () => { valeu = true; f.close(); } }, 'Usar estas datas'), chips = el('div', {});
+  const f = el('dialog', { class: 'folha', 'aria-label': 'Escolher as noites' }, el('div', { class: 'folha-topo' }, el('h2', {}, 'Quando vocês vêm?'), el('button', { type: 'button', class: 'folha-fecha', 'aria-label': 'Fechar', onclick: () => f.close() })), el('div', { class: 'folha-datas' }, cde, cate), chips, el('div', { class: 'dias folha-sem' }, semanas()), lista, el('div', { class: 'folha-pe' }, txt, pronto));
+  folha = () => { repinta(lista, x()); de.textContent = sel.de ? curta(sel.de) : 'Escolha o dia'; ate.textContent = sel.ate ? curta(sel.ate) : sel.de ? 'Escolha o dia' : '-'; cde.classList.toggle('vez', !sel.de); cate.classList.toggle('vez', !!sel.de && !sel.ate); const c = conta(sel); txt.replaceChildren(...(c ? [el('b', {}, reais(total(q(), sel.de, sel.ate))), el('span', {}, `${noites(sel.de, sel.ate)} noites`)] : [el('span', {}, aviso || (sel.de ? 'Toque no dia da saída.' : 'Toque no dia da chegada.'))])); pronto.disabled = !c; chips.replaceChildren(atalhos(s => rola(s.de))); };
+  f.addEventListener('click', e => { if (e.target === f) f.close(); }); f.addEventListener('close', () => { folha = null; f.remove(); document.documentElement.classList.remove('parada'); if (!valeu && !sel.ate) sel = antes; aviso = ''; if (sel.de) mes = sel.de.slice(0, 7); tela(); });
+  document.body.append(f); document.documentElement.classList.add('parada'); f.showModal(); folha(); const v = sel.de || antes.de; if (v) lista.scrollTop = lista.querySelector(`[data-dia="${v}"]`).closest('.mes').offsetTop - lista.offsetTop;
+}
 const barra = document.getElementById('barra'), tab = barra?.querySelector('.tabela'); let antes = null;
 const conta = s => s.de && s.ate && !motivo(s) ? `${noites(s.de, s.ate)} noites, total de ${reais(total(q(), s.de, s.ate))}` : '';
 const mudaMes = n => { const onde = tab && !tab.hidden ? tab : a; mes = outroMes(mes, n); tela(); onde.querySelectorAll('.troca-mes button')[n < 0 ? 0 : 1]?.focus({ preventScroll: true }); };
 /** Tabela de datas que abre nos campos de chegada e saída, com a conta na hora. */
 function abre(qual) {
+  if (pequena.matches) return abreFolha(qual);
   if (tab.hidden) { antes = { ...sel }; if (sel.de) mes = sel.de.slice(0, 7); }
   if (qual === 'ate' && sel.de) { sel = { de: sel.de, ate: '' }; aviso = 'Escolha o dia da saída.'; } else { sel = { de: '', ate: '' }; aviso = 'Escolha o dia da chegada.'; }
   tab.hidden = false; tela(); tab.querySelector('[data-dia]:not(:disabled)')?.focus({ preventScroll: true });
   const r = tab.getBoundingClientRect(); if (r.bottom > innerHeight) scrollBy({ top: Math.min(r.bottom - innerHeight + 16, barra.getBoundingClientRect().top - 90), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
-function guarda() { if (tab.hidden) return; tab.hidden = true; if (!sel.ate && antes?.ate && livre(q(), antes.de, antes.ate)) sel = antes; aviso = ''; tela(); }
+function guarda() { if (!tab || tab.hidden) return; tab.hidden = true; if (!sel.ate && antes?.ate && livre(q(), antes.de, antes.ate)) sel = antes; aviso = ''; tela(); }
 function pinta() {
   if (!barra) return; barra.de.value = sel.ate ? sel.de : ''; barra.ate.value = sel.ate; barra.chale.value = chale;
-  for (const b of barra.querySelectorAll('.data')) { const p = b.dataset.p; b.textContent = sel[p] ? curta(sel[p]) : 'Escolher'; b.classList.toggle('vez', !tab.hidden && (p === 'de' ? !sel.de : !!sel.de && !sel.ate)); b.setAttribute('aria-expanded', String(!tab.hidden)); }
+  for (const b of barra.querySelectorAll('.data')) { const p = b.dataset.p; b.textContent = sel[p] ? curta(sel[p]).replace(' de ', ' ') : 'Escolher'; b.classList.toggle('vez', !tab.hidden && (p === 'de' ? !sel.de : !!sel.de && !sel.ate)); b.setAttribute('aria-expanded', String(!tab.hidden)); }
   barra.querySelector('.conta').textContent = conta(sel); if (tab.hidden) return tab.replaceChildren();
   tab.replaceChildren(meses({ q: q(), sel, mes, hoje: A.hoje, escolhe, muda: mudaMes }), el('div', { class: 'tabela-pe' }, el('p', { class: 'dica', role: 'status' }, conta(sel) || aviso), el('button', { type: 'button', class: 'bt claro', onclick: () => { guarda(); barra.querySelector('.data').focus({ preventScroll: true }); } }, sel.ate ? 'Pronto' : 'Fechar')));
 }
@@ -45,8 +61,9 @@ function tela(foco) {
     pronto && el('p', { class: 'total' }, 'Total', el('b', {}, reais(t))), pronto && el('p', { class: 'sinal' }, `Sinal de ${A.sinal}% no Pix agora: ${reais(sinal)}. O restante você acerta com a casa.`), el('p', { class: 'dica', role: 'status' }, aviso),
     completo ? [campo('nome', 'Nome completo', { autocomplete: 'name' }), campo('telefone', 'WhatsApp com DDD', { type: 'tel', autocomplete: 'tel-national', maxlength: 16 }), campo('recado', 'Recado para a casa (se quiser)', { area: true, rows: 2, maxlength: 400 }), el('p', { class: 'erro', role: 'alert' }, erro), el('button', { class: 'bt', disabled: ocupado }, ocupado ? 'Reservando...' : 'Reservar com Pix')]
       : [el('a', { class: 'bt', href: `${loja.base}reservar/?chale=${chale}${sel.ate ? `&de=${sel.de}&ate=${sel.ate}` : ''}` }, 'Continuar reserva')]);
-  a.replaceChildren(el('div', { class: 'cal' }, troca, meses({ q: k, sel, mes, hoje: A.hoje, escolhe, muda: mudaMes })), resumo); pinta();
-  if (foco) (tab && !tab.hidden ? tab : a).querySelector(`[data-dia="${foco}"]`)?.focus({ preventScroll: true });
+  const campos = el('div', { class: 'cal-cel' }, el('div', { class: 'folha-datas' }, ['de', 'ate'].map(p => el('button', { type: 'button', onclick: () => abreFolha(p) }, el('span', {}, p === 'de' ? 'Chegada' : 'Saída'), el('b', {}, sel[p] ? curta(sel[p]) : 'Escolher')))), el('p', { class: 'rotulo' }, 'Próximos fins de semana livres'), atalhos(), el('button', { type: 'button', class: 'bt claro', onclick: () => abreFolha('') }, 'Ver o calendário inteiro'));
+  a.replaceChildren(el('div', { class: 'cal' }, troca, atalhos(), meses({ q: k, sel, mes, hoje: A.hoje, escolhe, muda: mudaMes }), campos), resumo); pinta(); folha?.(); fixa?.();
+  if (foco && !folha) (tab && !tab.hidden ? tab : a).querySelector(`[data-dia="${foco}"]`)?.focus({ preventScroll: true });
 }
 async function fecha(e) {
   e.preventDefault(); if (ocupado) return; const falha = (n, t) => { erro = t; tela(); a.querySelector(n)?.focus(); }, m = motivo(sel);
@@ -62,17 +79,21 @@ function pago(r) {
     : [el('p', {}, 'Demonstração: nenhuma reserva foi feita e este código não cobra nada. No site no ar, aqui entra o Pix da casa, já com o valor do sinal.'), el('a', { class: 'bt', href: '../painel/' }, 'Ver a área da casa')]));
   t.focus(); scrollTo(0, 0);
 }
+/** Barra fixa do celular: preço e botão sempre à mão, menos quando a reserva já está na tela. */
+let fixa = null;
+function poeFixa() { if (completo) return; const v = el('p', {}), b = el('button', { type: 'button', class: 'bt', onclick: () => { if (sel.ate) location.href = `${loja.base}reservar/?chale=${chale}&de=${sel.de}&ate=${sel.ate}`; else abreFolha('de'); } }, 'Reservar'), datas = el('button', { type: 'button', class: 'fixa-datas', onclick: () => abreFolha('') }, v), f = el('div', { class: 'fixa', hidden: true }, datas, b);
+  fixa = () => { v.replaceChildren(...(sel.ate ? [el('b', {}, reais(total(q(), sel.de, sel.ate))), el('span', {}, curto(sel))] : [el('b', {}, reais(q().preco)), el('span', {}, 'por noite')])); }; document.body.append(f); fixa(); const perto = new Set(), o = new IntersectionObserver(es => { for (const e of es) e.isIntersecting ? perto.add(e.target) : perto.delete(e.target); f.hidden = perto.size > 0; }); [barra, a, document.querySelector('.rodape'), !barra && document.querySelector('.chale-topo')].filter(Boolean).forEach(x => o.observe(x)); }
 if (!A.ok || !A.quartos.length) a.replaceChildren(el('p', {}, A.erro || 'A agenda ainda não está aberta.'), el('a', { class: 'bt', href: `https://wa.me/${loja.zap}` }, 'Perguntar no WhatsApp'));
 else {
   if (!q()) chale = A.quartos[0].slug; const p = { de: dia(u.get('de')), ate: dia(u.get('ate')) };
   if (p.de && p.ate) { const m = motivo(p); m ? aviso = m : sel = p; } else sel = proximo(q());
   mes = (sel.de || (p.de >= A.hoje ? p.de : A.hoje)).slice(0, 7); tela();
-  a.addEventListener('mouseover', espia);
+  poeFixa(); a.addEventListener('mouseover', espia);
   if (barra) {
     tab.addEventListener('mouseover', espia); barra.querySelectorAll('.data').forEach(b => b.addEventListener('click', () => abre(b.dataset.p)));
     barra.chale.addEventListener('change', () => { chale = barra.chale.value; aviso = ''; if (sel.ate && !livre(q(), sel.de, sel.ate)) { sel = proximo(q()); if (sel.de) mes = sel.de.slice(0, 7); } tela(); });
     barra.addEventListener('submit', e => { if (!sel.ate) { e.preventDefault(); abre(sel.de ? 'ate' : 'de'); } });
     addEventListener('keydown', e => { if (e.key === 'Escape' && !tab.hidden) { guarda(); barra.querySelector('.data').focus({ preventScroll: true }); } });
-    addEventListener('pointerdown', e => { if (!barra.contains(e.target)) guarda(); });
+    addEventListener('pointerdown', e => { if (!barra.contains(e.target) && !folha) guarda(); });
   }
 }
